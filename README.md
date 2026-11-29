@@ -19,6 +19,7 @@ phicomm-k3-flash/
 │   ├── post-flash.md         刷后必做配置与常用诊断
 │   ├── proxy-transparent-gateway.md  Xray TUN 透明网关（全屋代理 + DNS 分流）
 │   ├── iptv-udpxy.md         IPTV 组播转单播（广东电信 + udpxy）
+│   ├── tailscale-mesh.md     Tailscale 内网组网（K3 做 subnet router，外网回家）
 │   └── compatibility/        固件版本兼容矩阵（欢迎贡献）
 │       ├── README.md         矩阵总览与条目模板
 │       └── openwrt-19.07.10.md
@@ -27,6 +28,7 @@ phicomm-k3-flash/
     ├── k3ssh.sh              SSH 助手（适配 Windows OpenSSH + 老版 dropbear）
     ├── xray/                 透明网关部署文件（gen_config.py、init.d、防火墙、路由脚本）
     ├── iptv/                 频道表（udpxy 单播格式，316 频道）
+    ├── tailscale/            内网组网部署文件（init.d、路由保活、防火墙片段）
     └── README.md             工具说明
 ```
 

@@ -20,7 +20,10 @@ description: 斐讯 K3 路由器刷机技能 —— CFE + TFTP 刷机全流程�
    - TFTP 服务器用 `tools/tftpd.py`（Python 3），监听 UDP 69，固件放同目录改短名
    - SSH 用 `tools/k3ssh.sh <ip> <命令>`（适配 Windows OpenSSH 禁 ssh-rsa、root 空密码的场景）
 4. **刷完必做**（`docs/post-flash.md`）：立即让用户改 root 密码；配置按需进行
-5. **安全红线**：任何文档、issue、PR 都不得出现密码/PPPoE 账号等敏感信息；固件二进制不入库，只放官方链接 + sha256
+5. **进阶组网**：
+   - 全屋透明代理 → `docs/proxy-transparent-gateway.md` + `tools/xray/`
+   - 外网访问家里内网（NAS/电视/后台）→ `docs/tailscale-mesh.md` + `tools/tailscale/`（**注意与透明网关的 `100.64.0.0/10` 打标冲突**）
+6. **安全红线**：任何文档、issue、PR 都不得出现密码/PPPoE 账号等敏感信息；固件二进制不入库，只放官方链接 + sha256
 
 ## 关键事实速查
 

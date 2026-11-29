@@ -70,7 +70,7 @@
 
 ## Clash 式自动选优（auto_select.py）
 
-K3 的 arm32-v5 环境跑不了任何 Go 程序（含 Clash/mihomo），Xray v26 又没有 url-test。等价的实现（`tools/xray/auto_select.py`，PC 上运行）：
+K3 的 arm 环境**跑不了 armv6/v7 构建的 Go 程序**（Cortex-A9 无 udiv/sdiv，会 Illegal instruction；网上多数 Clash/mihomo 包属于这类）。但 GOARM=5 的 Go 程序是可以跑的——实测 sing-box、tailscale 的 arm 构建均正常。Xray v26 本身又没有 url-test，等价的实现（`tools/xray/auto_select.py`，PC 上运行）：
 
 1. 生成一个**带测试口的配置**：每个订阅节点一个 HTTP 测试入站（`0.0.0.0:17900+i`），路由规则 `test-in-i → node-i`。一份配置即可测全部节点，**不用逐个重启 xray**；
 2. 部署后逐节点测：RTT（google 204，并发）+ 单连接吞吐（CF 2MB 下载，串行——并发测会让节点抢共享 CDN，结果失真）；

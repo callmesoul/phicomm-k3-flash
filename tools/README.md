@@ -38,3 +38,14 @@ SSH 助手，适配两个兼容性问题（见 docs/pitfalls.md#7）：
 ```
 
 > ⚠️ 依赖 root **空密码**。改完密码后本脚本不再适用，请用标准 `ssh` 登录；也正因如此，改密码是刷机后第一件事（docs/post-flash.md）。
+
+## tailscale/
+
+把家庭网段接入 Tailscale 虚拟局域网（公司/外网直接访问家里 NAS、电视、路由器后台），含 procd 服务、`100.64.0.0/10` 路由保活脚本，以及与透明网关共存所需的防火墙片段：
+
+```sh
+# 二进制需先 UPX 压缩（70MB 塞不进 K3）
+cat tailscaled | ssh root@192.168.2.1 "cat > /usr/bin/tailscaled"
+```
+
+完整步骤与坑见 [tailscale/README.md](tailscale/README.md) 与 [docs/tailscale-mesh.md](../docs/tailscale-mesh.md)。**注意**：装了透明网关就必须加 `100.64.0.0/10` 的 `RETURN` 规则，否则 Tailscale 流量会被代理隧洞吞掉。
