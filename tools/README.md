@@ -39,6 +39,20 @@ SSH 助手，适配两个兼容性问题（见 docs/pitfalls.md#7）：
 
 > ⚠️ 依赖 root **空密码**。改完密码后本脚本不再适用，请用标准 `ssh` 登录；也正因如此，改密码是刷机后第一件事（docs/post-flash.md）。
 
+## singbox/
+
+机场只给 Hysteria2 / AnyTLS（Xray 不支持）时的救场方案：保留 Xray 的 TUN/分流/DNS，只在它下游挂一个 sing-box 负责新协议，外加每 30 分钟测速自动换最快节点。
+
+```sh
+export ANYTLS_PASSWORD='<密码>'          # 不进命令行、不进仓库
+python singbox/gen_config.py nodes.conf config.json --pin javdb=singapore
+python singbox/xray-patch.py /etc/xray/config.json -o config.new.json
+```
+
+含 `gen_config.py`（多节点 + 测试口 + selector 生成）、`auto-node.sh`（RTT+吞吐测速、经 Clash API 热切换）、`select-node.sh`（手动指定）、`singbox.initd`。
+
+完整步骤与 12 条坑见 [singbox/README.md](singbox/README.md) 与 [docs/proxy-anytls-auto-node.md](../docs/proxy-anytls-auto-node.md)。
+
 ## tailscale/
 
 把家庭网段接入 Tailscale 虚拟局域网（公司/外网直接访问家里 NAS、电视、路由器后台），含 procd 服务、`100.64.0.0/10` 路由保活脚本，以及与透明网关共存所需的防火墙片段：

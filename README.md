@@ -18,6 +18,7 @@ phicomm-k3-flash/
 │   ├── pitfalls.md           坑清单（现象 → 原因 → 解决）
 │   ├── post-flash.md         刷后必做配置与常用诊断
 │   ├── proxy-transparent-gateway.md  Xray TUN 透明网关（全屋代理 + DNS 分流）
+│   ├── proxy-anytls-auto-node.md     机场换协议后：sing-box(AnyTLS) 下游 + 自动选点
 │   ├── iptv-udpxy.md         IPTV 组播转单播（广东电信 + udpxy）
 │   ├── tailscale-mesh.md     Tailscale 内网组网（K3 做 subnet router，外网回家）
 │   └── compatibility/        固件版本兼容矩阵（欢迎贡献）
@@ -27,6 +28,7 @@ phicomm-k3-flash/
     ├── tftpd.py              极简 TFTP 服务器（RFC 1350，专为 K3 CFE 定制）
     ├── k3ssh.sh              SSH 助手（适配 Windows OpenSSH + 老版 dropbear）
     ├── xray/                 透明网关部署文件（gen_config.py、init.d、防火墙、路由脚本）
+    ├── singbox/              AnyTLS 下游 + 自动选点（配置生成、init.d、选点脚本）
     ├── iptv/                 频道表（udpxy 单播格式，316 频道）
     ├── tailscale/            内网组网部署文件（init.d、路由保活、防火墙片段）
     └── README.md             工具说明
