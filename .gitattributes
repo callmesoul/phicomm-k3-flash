@@ -4,3 +4,8 @@
 *.md text eol=lf
 *.initd text eol=lf
 *.conf text eol=lf
+
+# 无扩展名的脚本（CGI）+ 静态页：必须 LF，否则挂到路由器上会报错
+tools/pikpak/pikpak-cgi text eol=lf
+tools/pikpak/pikpak-page text eol=lf
+*.html text eol=lf

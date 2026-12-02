@@ -1,0 +1,71 @@
+#!/bin/sh
+# PikPak 队列 CGI（给 /pikpak/ 页面用）
+# 全部走 GET query string，不读 stdin（uhttpd 对非表单 POST 不转发 body）
+#   ?action=list
+#   ?action=add&n=<名称>&m=<magnet 编码>
+#   ?action=del&i=<序号>
+#   ?action=top&i=<序号>
+echo "Content-Type: application/json"
+echo "Cache-Control: no-store"
+echo
+
+CFG=/etc/pikpak-queue
+LIST=$CFG/list.txt
+STATE=$CFG/state
+mkdir -p "$CFG"
+touch "$LIST" "$STATE"
+
+QS=$(echo "${QUERY_STRING:-}" | sed 's/^?//')
+getp() { echo "$QS" | tr '&' '\n' | sed -n "s/^$1=//p" | head -1; }
+urldecode() { printf '%b' "$(printf '%s' "$1" | sed 's/+/ /g; s/%/\\x/g')"; }
+
+ACT=$(getp action)
+[ -n "$ACT" ] || ACT=list
+
+case "$ACT" in
+list)
+	items=$(jq -R -s 'split("\n") | map(select(length>0)) | to_entries | map({i:(.key+1), line:.value})' "$LIST" 2>/dev/null)
+	[ -n "$items" ] || items='[]'
+	st=$(cat "$STATE" 2>/dev/null)
+	jq -nc --argjson items "$items" --arg st "$st" '{ok:true, state:$st, items:$items}'
+	;;
+add)
+	name=$(urldecode "$(getp n)")
+	mag=$(urldecode "$(getp m)")
+	case "$mag" in
+	magnet:*)
+		[ -n "$name" ] || name=$(printf '%s' "$mag" | sed -n 's/.*[?&]dn=\([^&]*\).*/\1/p')
+		[ -n "$name" ] || name="pikpak-task"
+		if [ -s "$LIST" ] && [ -n "$(tail -c1 "$LIST" 2>/dev/null)" ]; then
+			echo >> "$LIST"
+		fi
+		printf '%s|%s\n' "$name" "$mag" >> "$LIST"
+		echo '{"ok":true}' ;;
+	*)	echo '{"ok":false,"err":"只接受 magnet: 开头的链接"}' ;;
+	esac
+	;;
+del)
+	i=$(getp i)
+	total=$(grep -c . "$LIST" 2>/dev/null)
+	if [ "${i:-0}" -ge 1 ] 2>/dev/null && [ "$i" -le "$total" ]; then
+		sed -i "${i}d" "$LIST" && echo '{"ok":true}' || echo '{"ok":false}'
+	else
+		echo '{"ok":false,"err":"序号越界"}'
+	fi
+	;;
+top)
+	i=$(getp i)
+	total=$(grep -c . "$LIST" 2>/dev/null)
+	if [ "${i:-0}" -ge 1 ] 2>/dev/null && [ "$i" -le "$total" ]; then
+		line=$(sed -n "${i}p" "$LIST")
+		sed -i "${i}d" "$LIST"
+		printf '%s\n' "$line" | cat - "$LIST" > "$LIST.tmp" && mv "$LIST.tmp" "$LIST"
+		echo '{"ok":true}'
+	else
+		echo '{"ok":false,"err":"序号越界"}'
+	fi
+	;;
+*)
+	echo '{"ok":false,"err":"unknown action"}'
+	;;
+esac

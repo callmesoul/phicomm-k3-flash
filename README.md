@@ -21,6 +21,7 @@ phicomm-k3-flash/
 │   ├── proxy-anytls-auto-node.md     机场换协议后：sing-box(AnyTLS) 下游 + 自动选点
 │   ├── iptv-udpxy.md         IPTV 组播转单播（广东电信 + udpxy）
 │   ├── tailscale-mesh.md     Tailscale 内网组网（K3 做 subnet router，外网回家）
+│   ├── pikpak-to-nas.md      PikPak 云端 → K3 → NAS（公网死磁力救星）
 │   └── compatibility/        固件版本兼容矩阵（欢迎贡献）
 │       ├── README.md         矩阵总览与条目模板
 │       └── openwrt-19.07.10.md
@@ -31,6 +32,7 @@ phicomm-k3-flash/
     ├── singbox/              AnyTLS 下游 + 自动选点（配置生成、init.d、选点脚本）
     ├── iptv/                 频道表（udpxy 单播格式，316 频道）
     ├── tailscale/            内网组网部署文件（init.d、路由保活、防火墙片段）
+    ├── pikpak/               PikPak 云端下载流水线（死磁力救星 + 队列页）
     └── README.md             工具说明
 ```
 

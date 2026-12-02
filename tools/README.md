@@ -63,3 +63,16 @@ cat tailscaled | ssh root@192.168.2.1 "cat > /usr/bin/tailscaled"
 ```
 
 完整步骤与坑见 [tailscale/README.md](tailscale/README.md) 与 [docs/tailscale-mesh.md](../docs/tailscale-mesh.md)。**注意**：装了透明网关就必须加 `100.64.0.0/10` 的 `RETURN` 规则，否则 Tailscale 流量会被代理隧洞吞掉。
+
+## pikpak/
+
+公网 BT 没有做种者的磁力链（aria2 永远 `0/0`）的救星：让 PikPak 云端离线下载，K3 再从云端把文件拉进 NAS。含手动下载脚本、串行队列、aria2 死种接管守护，以及一个队列管理页。
+
+```sh
+# 手动：分享链接 / 文件名（--link 只解析）
+/etc/pikpak-dl.sh "https://mypikpak.com/s/xxxx"
+
+# 自动：AriaNg 里正常加磁力，10 分钟拿不到元数据的会被自动接管
+```
+
+部署文件与坑见 [pikpak/README.md](pikpak/README.md) 与 [docs/pikpak-to-nas.md](../docs/pikpak-to-nas.md)。

@@ -1,0 +1,153 @@
+# PikPak 云端 → K3 → 家庭 NAS（死种救星）
+
+[javdb](https://javdb.com) 之类的磁力链在公网 BT 上**几乎没有做种者**：aria2 跑一小时也只会显示 `0/0`（连元数据都拿不到），但迅雷/PikPak 却"秒下"——因为那是它们各自的私有网络和离线缓存，不是公共 swarm。
+
+本文记录一条绕过这个问题的流水线：**让 PikPak 云端替你把死种下好，再由 K3 用 aria2 把文件拉回家庭 NAS**。
+
+- 实测环境：斐讯 K3 + OpenWrt 19.07 + aria2 1.35 + PikPak 免费账号
+- 部署文件在 [tools/pikpak/](../tools/pikpak/)
+- 与 [Xray 透明网关](proxy-transparent-gateway.md) 共存：K3 本地流量不走 TUN，但**调 PikPak API 必须走代理**（见坑 1）
+
+## 架构
+
+```
+              ┌──────────── PikPak 云端 ────────────┐
+              │  离线下载（它自己去找源/用缓存）      │
+              └───────────────┬─────────────────────┘
+                              │ 1) 云端下完
+                              ▼
+   K3 ──(curl, 经 7890 代理)──▶ 取文件直链（web_content_link）
+    │
+    │ 2) aria2 addUri(直链, dir=/mnt/nas/AV/<番号>/)
+    ▼
+   /mnt/nas ──SMB──▶ 华为家庭存储（Stash 库）
+    │
+    │ 3) 下完删云端副本，腾出配额给下一个
+    ▼
+```
+
+为什么绕这一圈：**K3 没有能直连死种的网络，但能直连 PikPak 的 CDN**。让有源的云替你去取，K3 只负责搬运。
+
+## 前置条件
+
+| 项 | 说明 |
+|---|---|
+| PikPak 账号 | 免费号即可（6GB 配额、限速 ~300-500KB/s）；需要登录后拿 **access token** |
+| K3 依赖 | `curl`、`jq`（`opkg install curl jq ca-bundle`（19.07 的官方源已 EOL，把 `/etc/opkg/distfeeds.conf` 里的域名换成 `archive.openwrt.org` 即可）） |
+| aria2 | 已装并开启 RPC（`rpc-secret` 在 `/etc/aria2/aria2.conf`） |
+| NAS 挂载 | `/mnt/nas` 已挂好（CIFS 挂 SMB 共享），队列脚本直接往里面写 |
+
+### 拿 token
+
+PikPak 网页版登录后，DevTools → Application → Local Storage → 找 `refresh_token` 或 `access_token`，存到 K3：
+
+```sh
+ssh root@<k3> "cat > /etc/pikpak.token && chmod 600 /etc/pikpak.token"
+# 粘贴 token，Ctrl-D 结束
+```
+
+> token 是 JWT，有效期可能长达一年；不用了去 PikPak 后台「退出所有设备」即可失效。
+
+## 部署
+
+```sh
+K3=root@192.168.2.1
+
+# 三个脚本
+cat tools/pikpak/pikpak-dl.sh    | ssh $K3 "cat > /etc/pikpak-dl.sh"
+cat tools/pikpak/pikpak-queue.sh | ssh $K3 "cat > /etc/pikpak-queue.sh"
+cat tools/pikpak/pikpak-watch.sh | ssh $K3 "cat > /etc/pikpak-watch.sh"
+ssh $K3 "chmod +x /etc/pikpak-dl.sh /etc/pikpak-queue.sh /etc/pikpak-watch.sh"
+
+# 队列页（CGI + 静态页）
+cat tools/pikpak/pikpak-cgi      | ssh $K3 "cat > /www/cgi-bin/pikpak"
+cat tools/pikpak/pikpak-page     | ssh $K3 "cat > /www/cgi-bin/pikpak-page"
+cat tools/pikpak/queue.html      | ssh $K3 "mkdir -p /www/pikpak; cat > /www/pikpak/index.html"
+ssh $K3 "chmod +x /www/cgi-bin/pikpak /www/cgi-bin/pikpak-page"
+
+# 状态目录
+ssh $K3 "mkdir -p /etc/pikpak-queue; touch /etc/pikpak-queue/{list.txt,seen.txt,pending.txt}"
+
+# cron：每 5 分钟扫 aria2 死磁力，每 10 分钟跑队列
+ssh $K3 "crontab -l | grep -v pikpak | { cat; echo '*/5 * * * * /etc/pikpak-watch.sh >/dev/null 2>&1'; echo '*/10 * * * * /etc/pikpak-queue.sh >/dev/null 2>&1'; } | crontab -"
+```
+
+AriaNg 入口：在 `/www/ariang/index.html` 的 `</body>` 前插一个按钮指向 `/cgi-bin/pikpak-page`（或者直接访问这个地址）。
+
+## 用法
+
+### 手动（一条链接一个文件）
+
+```sh
+# 分享链接：需要你先把分享「转存」到自己云盘（脚本按标题在盘里找已转存的那份）
+/etc/pikpak-dl.sh "https://mypikpak.com/s/xxxx"
+
+# 只取直链，不下载
+/etc/pikpak-dl.sh --link "https://mypikpak.com/s/xxxx"
+
+# 按文件名在云盘里找
+/etc/pikpak-dl.sh "DLDSS-225-C"
+```
+
+### 自动（贴磁力就完事）
+
+```
+你在 AriaNg 里粘磁力
+   ├─ 有源 → aria2 正常 BT 下载
+   └─ 10 分钟拿不到元数据（公网死种）→ pikpak-watch 接管
+        → 写进队列 → pikpak-queue 串行处理：
+           1. 在云盘建离线下载任务
+           2. 等云端完成，取文件直链
+           3. 只保留最大文件（正片），云端同目录其它文件删掉
+           4. aria2 下载到 /mnt/nas/AV/<番号>/
+           5. 下完删云端副本，腾配额给下一个
+```
+
+队列页（AriaNg 右下角按钮或 `http://<k3>/cgi-bin/pikpak-page`）可以看当前任务、增删队列条目、置顶。
+
+## 已实测的坑
+
+| # | 现象 | 原因 | 解法 |
+|---|---|---|---|
+| 1 | API 返回 `Share Unavailable in Your Region` | PikPak 按 IP 地区限制，K3 直连是家宽 CN IP | 所有 API 调用加 `-x http://127.0.0.1:7890` 走本机代理（新加坡出口） |
+| 2 | 用 `curl -d '{...}'` 调 API 报 `proto syntax error` / `invalid character` | PowerShell/Bash 的引号处理把 JSON 弄坏了 | 把 body 写到文件，用 `--data-binary @file` |
+| 3 | 创建云下载任务报 `unexpected token "magnet:..."` | PikPak 的 `url` 字段是**嵌套对象** | `{"kind":"drive#file","name":"...","upload_type":"UPLOAD_TYPE_URL","url":{"url":"magnet:?..."},"parent_id":""}` |
+| 4 | 云任务报 `file_space_not_enough` | 免费配额只有 6GB，一个 3-4GB 文件就占大半 | 串行处理：下完一个删一个云端副本；队列失败**不要丢条目**，保留重试 |
+| 5 | 续传时挑错文件（下成了 15MB 的广告） | K3 的 busybox `sort -rn` **根本不排序**（原样输出） | 用 `jq '[.files[]|select(...)]|max_by(.size)'` 取最大文件 |
+| 6 | aria2 RPC 传中文目录名，云盘里出现叫 `??` 的目录 | RPC 的 JSON 字符串编码被破坏 | 用 ASCII 路径，或者直接按**文件 ID** 取直链 |
+| 7 | 队列页一直"加载中" | uhttpd **不把非表单 POST 的 body 转发给 CGI**，脚本 `head -c` 永远等不满 | CGI 改用 **GET + query string**，不读 stdin |
+| 8 | 队列页脚本报 `Identifier 'top' has already been declared`，整个页面不执行 | `top` 是浏览器只读全局属性（`window.top`） | 函数改名（如 `moveTop`），避开 `top/parent/self/status/name/length` 这些全局名 |
+| 9 | 改了页面但浏览器一直用旧版 | uhttpd 对静态文件只发 ETag/Last-Modified，不发 `Cache-Control` | 让页面也走 CGI 输出，加 `Cache-Control: no-store` |
+| 10 | 下到一半 aria2 报 `Write disk cache flush failure` | NAS 的 SMB 会话空闲断开，写盘失败 | 队列脚本对 error 状态自动重试（回云端状态重新取直链），最多 3 次；NAS 侧用探活 cron 兜底 |
+| 11 | 种子里混着广告片（`社 區 最 新 情 報.mp4` 之类），被扫成独立场景 | 云下载会把整个种子内容收进云盘 | 只下最大文件；下载前把云端同目录其它文件删掉（脚本已内置） |
+
+## 限制与成本
+
+- **免费号限速**：实测 300-500KB/s，3.5GB 的文件约 2 小时；多开连接无效（账户级限速）
+- **配额 6GB**：只能串行，一个下完删一个
+- **成功率取决于 PikPak 是否有缓存**：云端任务报错就跳过，不会卡队列
+- **写 NAS 的路径必须稳**：SMB 一断，正在下的文件就会失败（脚本会重试，但进度可能倒退）
+
+## 验证清单
+
+```sh
+# token 是否有效（应该返回文件列表 JSON）
+TOK=$(cat /etc/pikpak.token)
+curl -sS -x http://127.0.0.1:7890 -H "Authorization: Bearer $TOK" \
+  -H "X-Client-ID: YUMx5nI8ZU8Ap8pm" -H "X-Device-ID: 7b3a1e5c9f2d4a8b" \
+  "https://api-drive.mypikpak.com/drive/v1/files?limit=1" | head -c 120
+
+# 直链解析（不下载）
+/etc/pikpak-dl.sh --link "https://mypikpak.com/s/xxxx"
+
+# 队列与状态
+curl -sS "http://127.0.0.1/cgi-bin/pikpak?action=list" | head -c 200
+cat /etc/pikpak-queue/state
+logread | grep pikpak
+```
+
+## 安全
+
+- token 存 `/etc/pikpak.token`（600），等价于账号读写权限；泄露就立刻在 PikPak 后台退出所有设备
+- 队列页放在内网，未加鉴权；不要把这个端口/页面暴露到公网
+- aria2 的 RPC secret 从 `/etc/aria2/aria2.conf` 读，不写死在任何脚本里
