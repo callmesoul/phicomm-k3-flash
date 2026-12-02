@@ -67,6 +67,95 @@
 | 15 | 域名分流指向的节点连不通/不稳定 | 只有主节点 outbound 带 `sockopt.mark=1`；分流目标节点不带 mark 时其出站 socket 可能被策略路由劫持进 tun0 造成环路 | 域名规则指向的节点 outbound 也要 `sockopt: {mark: 1}`（gen_config.py 已自动处理） |
 | 16 | 想要 Clash 式"自动选最快节点"，但 v26 没有 url-test/loadbalancer | v26 移除 loadbalancer，且运行时无法动态改路由 | 每节点挂一个测试入站（`17900+i` → `node-i`），一个配置测全部节点，PC 侧脚本测 RTT+吞吐后重生成配置（见下 auto_select.py） |
 | 17 | 修复坑 13 后音箱恢复，但家庭云存储 NAS 仍显示离线——`/proc/net/nf_conntrack` 里 XMPP 5223/CoAP 5683/MQTT 1883/TLS 443 全部 ESTABLISHED 且有来有回 | 故障期反复重连失败后 NAS 的云注册状态机卡死：传输层会话能重建，但不再向华为云重新注册，云端一直认为设备离线（音箱 SDK 会自愈，NAS 不会） | 设备断电重启；仍不行再抓开机注册握手流量深挖 |
+| 18 | 手机 App 打开卡在欢迎页十几秒，关掉重开又卡；网页版正常、切移动数据正常 | xray DNS 的**回退链**会放大延迟：首选服务器带 `expectIPs: geoip:cn`，当答案不是国内 IP（或域名 NXDOMAIN）时还要再问一次回退服务器；回退是 DoH（经代理），单次 1.2–2s。App 启动并发解析十几个域名，串起来就是十几秒 | 见下节「DNS 延迟与域名钉死出口」：只回 IPv4 + 双国内解析器 + 该 App 域名直连 |
+| 19 | 某国产 App 必须直连才能用，但 `geoip:cn` 把它送进了代理 | geoip.dat 难免漏段（移动/联通小段、CDN 新段），漏判就落进默认 proxy；服务端看到海外 IP 会拒绝或长时间挂起，表现成"能连上但内容出不来" | 用**域名规则钉死直连**（`domain:163.com` 等），比 IP 判定可靠；反过来给某站点固定出口也用同一招（`domain:chatgpt.com → proxy-sg`） |
+| 20 | 路由器上抓不到某台手机的 DNS 查询，但手机确实在上网 | 手机可能在 WiFi 设置里指定了公共 DNS（如 119.29.29.29）或开了"私有 DNS"，查询不经过 dnsmasq；但它仍会进 tun（port 53 → dns-out），所以最终用的是 xray 的 DNS 策略 | 以 `logread \| grep "from <手机IP>"` 为准判断；看不到 dnsmasq 记录就要想到手机自带 DNS，必要时抓 53/853 端口确认 |
+| 21 | IPv6 明明有地址却上不了网，客户端还老是先试 v6 | 光猫下发了 `240e:` 前缀但**没有可路由的上行**（`ping6` 100% 丢包）；LAN 又照常发 RA，客户端拿到 AAAA 记录后先试 v6、等到超时才回退 | 在 xray DNS 加 `"queryStrategy": "UseIPv4"` 让客户端只拿 A 记录（治症状）；根治要进光猫确认 IPv6 或改桥接让 K3 自己拨号 |
+
+## DNS 延迟与"域名钉死出口"
+
+### 现象
+
+手机 App 打开时卡在欢迎页/闪屏十几秒，关掉重开又卡；**网页版、其他 App 都正常**；手机切到移动数据就秒进。
+
+这类"只有某个 App 卡、但网络整体正常"的问题，十有八九不是代理转发，而是 **DNS 解析慢**——App 启动时会并发解析十几个域名，其中一两个慢就会让闪屏一直转。
+
+### 根因（三条叠加）
+
+1. **DNS 回退链放大延迟**：xray DNS 的首选服务器带 `expectIPs: ["geoip:cn"]`，当答案不是国内 IP、或域名本身 NXDOMAIN 时，会继续问回退服务器；回退是 DoH（`https://1.1.1.1/dns-query`），经代理出站，**单次 1.2–2 秒**。实测：`you.163.com` 冷查询 996ms、不存在的域名 1.9s。
+2. **IPv6 有地址没路由**：光猫下发了 `240e:` 前缀，但上行不通（`ping6` 100% 丢包），LAN 又照常发 RA。客户端拿到 AAAA 记录会先试 v6、等到超时才回退 v4。
+3. **geoip 漏段**：个别国内 IP 段（移动/联通小段、CDN 新段）不在 geoip.dat 里，被判成境外送进代理，服务端看到海外 IP 直接拒绝或挂起。
+
+### 修复 1：DNS 只回 IPv4 + 双国内解析器
+
+```json
+"dns": {
+  "tag": "dns_inbound",
+  "queryStrategy": "UseIPv4",
+  "servers": [
+    { "address": "223.5.5.5",    "expectIPs": ["geoip:cn"] },
+    { "address": "119.29.29.29", "expectIPs": ["geoip:cn"] },
+    { "address": "https://1.1.1.1/dns-query" }
+  ]
+}
+```
+
+- `queryStrategy: "UseIPv4"`：客户端只拿 A 记录，不再为坏掉的 IPv6 白等
+- 两个国内解析器：一个超时还有另一个，降低单点慢查询
+- 最后一个 DoH 只服务真正的境外域名（避免 DNS 污染）
+- **注意**：xray 26 的 DNS server 上 `timeoutMs` 参数不生效，别指望靠调小超时解决 NXDOMAIN 慢，只能靠上面的策略
+
+效果：`you.163.com` 冷查询 996 → 402ms，`app.you.163.com` 204 → 29ms。
+
+### 修复 2：域名钉死出口（比 geoip 可靠）
+
+```json
+"routing": { "rules": [
+  { "type": "field", "inboundTag": ["tun-in"], "port": "53", "outboundTag": "dns-out" },
+  { "type": "field", "inboundTag": ["dns_inbound"], "ip": ["geoip:cn"], "outboundTag": "direct" },
+  { "type": "field", "inboundTag": ["dns_inbound"], "outboundTag": "proxy" },
+
+  { "type": "field",
+    "domain": ["domain:163.com", "domain:126.net", "domain:127.net",
+               "domain:netease.com", "domain:yanxuan.com"],
+    "outboundTag": "direct" },
+
+  { "type": "field",
+    "domain": ["domain:chatgpt.com", "domain:openai.com", "domain:oaistatic.com",
+               "domain:oaiusercontent.com", "domain:chatgpt.livekit.cloud"],
+    "outboundTag": "proxy-sg" },
+
+  { "type": "field", "ip": ["geoip:cn", "geoip:private"], "outboundTag": "direct" }
+]}
+```
+
+三条铁律：
+
+1. **域名规则必须排在 `geoip:cn → direct` 之前**，否则先被 IP 规则吃掉；
+2. `domain:example.com` **自动覆盖所有子域**（`api.` / `auth.` / `platform.` 不必单列）；
+3. 固定出口要**单独建一个出站**（如 `proxy-sg`：socks → 本机 sing-box 的新加坡专用入站），不要跟自动选点的主出站混用——否则每 30 分钟换节点时，这些站点会跟着漂移。
+
+### 验证
+
+```sh
+# 冷启动解析耗时（<500ms 可接受）
+time nslookup you.163.com 192.168.2.1
+
+# 某站点实际出口地区（Cloudflare 系站点）
+curl -s https://chatgpt.com/cdn-cgi/trace | grep loc=     # loc=SG
+
+# 路由命中了哪条出站
+logread | grep "tun-in -> " | tail -5
+
+# 手机是否在用自带 DNS（看不到记录 = 它绕过了 dnsmasq）
+logread | grep "from <手机IP>" | tail
+```
+
+### 取舍
+
+域名直连是"用精确换安全"：绕开了 geoip 漏段，但这些站点**永远**不走代理。给国内 App 加直连规则基本无副作用；给境外站点加"固定节点"时，必须确认节点在目标服务的允许地区内——例如 javdb 对日本出口返回 403、ChatGPT 用新加坡可用。
+
+
 
 ## Clash 式自动选优（auto_select.py）
 
