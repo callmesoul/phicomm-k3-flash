@@ -104,9 +104,30 @@ cloud)
 	[ -n "$line" ] || exit 0
 	name=$(echo "$line" | cut -d'|' -f1)
 	mag=$(echo "$line" | cut -d'|' -f2-)
+	# 云端若已存在同名任务（上次状态丢失、或已建过），直接认领，
+	# 不要重复建任务——重复建会白占配额并卡住整条队列。
+	existing=$(api "$API/drive/v1/files?limit=100" |
+		jq -r --arg n "$name" '.files[] | select(.kind=="drive#folder" and .name==$n) | .id' | head -1)
+	if [ -n "$existing" ]; then
+		echo "cloud|$existing|" > "$STATE"
+		log "认领已存在的云端任务: $name ($existing)"
+		exit 0
+	fi
+
 	resp=$(api -X POST "$API/drive/v1/files" -H "Content-Type: application/json" \
 		--data-binary "$(jq -nc --arg n "$name" --arg u "$mag" '{kind:"drive#file",name:$n,upload_type:"UPLOAD_TYPE_URL",url:{url:$u},parent_id:"",folder_type:""}')")
 	tid=$(echo "$resp" | jq -r '.file.id // empty')
+	# 有些响应只给 task_id，不给 file.id —— 回查一次根目录拿到真正的文件夹 id
+	if [ -z "$tid" ]; then
+		i=0
+		while [ $i -lt 5 ]; do
+			i=$((i + 1))
+			sleep 3
+			tid=$(api "$API/drive/v1/files?limit=100" |
+				jq -r --arg n "$name" '.files[] | select(.kind=="drive#folder" and .name==$n) | .id' | head -1)
+			[ -n "$tid" ] && break
+		done
+	fi
 	if [ -n "$tid" ]; then
 		echo "cloud|$tid|" > "$STATE"
 		sed -i '1d' "$LIST"

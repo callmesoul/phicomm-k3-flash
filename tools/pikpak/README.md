@@ -10,6 +10,7 @@
 | `pikpak-cgi` | `/www/cgi-bin/pikpak` | 队列管理接口（GET + query string），给页面用 |
 | `pikpak-page` | `/www/cgi-bin/pikpak-page` | 输出队列页面并带 `no-store`（绕开 uhttpd 的静态缓存） |
 | `queue.html` | `/www/pikpak/index.html` | 队列页面：看当前任务、增删条目、置顶，15 秒自动刷新 |
+| `nas-mount.sh` | `/etc/nas-mount.sh` | 挂载 NAS 的参考实现：**64KB 块大小**（避开老内核 CIFS bug）+ **写入探针**探活 |
 
 ## 安装
 
@@ -74,5 +75,8 @@ AriaNg 入口：在 `/www/ariang/index.html` 的 `</body>` 前插入
 4. **免费配额 6GB**：串行 + 下完删云端；创建任务失败时**保留队列条目**重试，不能 `sed -i 1d` 丢掉
 5. **CGI 只支持 GET**：uhttpd 不转发非表单 POST 的 body
 6. **页面别用 `top` 当函数名**：和 `window.top` 冲突会让整个脚本不执行
+7. **NAS 挂载必须用 64KB 块**：`rsize/wsize=1048576` 会让老内核在 `lib/iov_iter.c:979` 报 WARNING 并崩掉挂载，长下载必中断
+8. **探活要写入**：`ls`/`cat` 命中缓存，会话死了也返回成功，必须 `echo x > /mnt/nas/.k3health`
+9. **删除是否生效看配额**：PikPak 文件列表有缓存，`about.quota.usage` 才是准的
 
 完整坑表见 [docs/pikpak-to-nas.md](../../docs/pikpak-to-nas.md#已实测的坑)。

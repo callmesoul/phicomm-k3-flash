@@ -120,6 +120,10 @@ AriaNg 入口：在 `/www/ariang/index.html` 的 `</body>` 前插一个按钮指
 | 9 | 改了页面但浏览器一直用旧版 | uhttpd 对静态文件只发 ETag/Last-Modified，不发 `Cache-Control` | 让页面也走 CGI 输出，加 `Cache-Control: no-store` |
 | 10 | 下到一半 aria2 报 `Write disk cache flush failure` | NAS 的 SMB 会话空闲断开，写盘失败 | 队列脚本对 error 状态自动重试（回云端状态重新取直链），最多 3 次；NAS 侧用探活 cron 兜底 |
 | 11 | 种子里混着广告片（`社 區 最 新 情 報.mp4` 之类），被扫成独立场景 | 云下载会把整个种子内容收进云盘 | 只下最大文件；下载前把云端同目录其它文件删掉（脚本已内置） |
+| 12 | 下载几小时后突然 `Write disk cache flush failure`，NAS 挂载消失 | 老内核对 CIFS 1MB `rsize/wsize` 的拆分有 bug，`dmesg` 里是 `lib/iov_iter.c:979` 的 WARNING，直接把挂载搞崩 | 挂载参数降到大块：`rsize=65536,wsize=65536,actimeo=1`（见 `tools/pikpak/nas-mount.sh`） |
+| 13 | 探活脚本每分钟跑，挂载还是会"看起来正常"但写不了 | `ls`／`cat` 会命中 dentry/页缓存，会话死了照样返回成功 | 探活改成**写入** `echo k3 > /mnt/nas/.k3health`，写失败才判定为死 |
+| 14 | 云端任务明明建好了，`state` 却是空的，下一轮又去建新任务，配额被占满 | 创建接口有时只返回 `task_id`，没有 `.file.id` | 创建后按名字回查根目录拿 id；并在建任务前先**认领同名已存在文件夹** |
+| 15 | 用 `DELETE /drive/v1/files/{id}?permanent=true` 删除，返回 200 但文件还在 | PikPak 的目录列表接口有缓存，配额才是准的；删除是异步 event | 判断是否删掉要看 `about.quota.usage` 而不是文件列表；批量删用 `POST /drive/v1/files:batchDelete` + `{"ids":[...]}` |
 
 ## 限制与成本
 
