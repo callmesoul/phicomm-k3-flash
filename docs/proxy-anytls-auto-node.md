@@ -58,6 +58,8 @@ LAN 客户端 ──▶ mangle mark 0x2 ──▶ table 100 (default dev tun0)
 
 1. Xray `outbounds` 里原来的 vmess `proxy` → `socks` 指向 `127.0.0.1:1080`
 2. 新增 `proxy-sg` → `127.0.0.1:1081`，`domain:javdb.com` 规则指过去（某些出口会被 javdb 返回 403）
+   - 同理可以再加固定出口，例如 **DMM 必须日本 IP**：sing-box 加 `socks-jp`（1082）→ `anytls-japan`，xray 加
+     `proxy-jp` → `127.0.0.1:1082`，规则 `domain:dmm.co.jp,domain:dmm.com → proxy-jp`（放在 `geoip:cn` 之前）
 3. 删掉 `node-00..N` 出站与 `test-in-*` 入站（Xray 版的每节点测试口已无用），改由 sing-box 承担
 
 ## 部署 sing-box
