@@ -27,6 +27,8 @@ if grep -q " $MP cifs" /proc/mounts; then
 	logger -t nas-mount "stale cifs session, remounting"
 	umount -l "$MP" 2>/dev/null
 	sleep 1
+	# 会话死透时挂载点目录可能连 dentry 一起消失，必须先重建再挂
+	mkdir -p "$MP" 2>/dev/null
 fi
 
 for v in 2.1 3.0 2.0; do

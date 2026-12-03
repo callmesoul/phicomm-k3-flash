@@ -46,13 +46,14 @@ dl)
 		n=$(cat "$rcf" 2>/dev/null)
 		[ -n "$n" ] || n=0
 		n=$((n + 1))
-		if [ "$n" -le 3 ]; then
+		if [ "$n" -le 10 ]; then
 			echo "$n" > "$rcf"
 			echo "cloud|$cid|" > "$STATE"
 			log "aria2 失败($st)，第 $n 次重试（下一轮重新取直链）"
 		else
 			rm -f "$rcf"
-			log "aria2 失败($st)，已重试 3 次，跳过"
+			echo "$(date '+%F %T') $cid $st" >> "$CFG/failed.txt"
+			log "aria2 失败($st)，已重试 10 次，记入 failed.txt 跳过"
 			: > "$STATE"
 		fi ;;
 	esac ;;
@@ -110,6 +111,7 @@ cloud)
 		jq -r --arg n "$name" '.files[] | select(.kind=="drive#folder" and .name==$n) | .id' | head -1)
 	if [ -n "$existing" ]; then
 		echo "cloud|$existing|" > "$STATE"
+		sed -i '1d' "$LIST"
 		log "认领已存在的云端任务: $name ($existing)"
 		exit 0
 	fi
