@@ -105,6 +105,12 @@ cloud)
 	[ -n "$line" ] || exit 0
 	name=$(echo "$line" | cut -d'|' -f1)
 	mag=$(echo "$line" | cut -d'|' -f2-)
+	# 代理不通时不要建任务：API 全部会失败，还会刷一堆误导性错误
+	if ! curl -fsS -x http://127.0.0.1:7890 --max-time 8 -o /dev/null \
+		"http://www.gstatic.com/generate_204" 2>/dev/null; then
+		log "代理不可用，本轮跳过（检查机场订阅/节点）"
+		exit 0
+	fi
 	# 云端若已存在同名任务（上次状态丢失、或已建过），直接认领，
 	# 不要重复建任务——重复建会白占配额并卡住整条队列。
 	existing=$(api "$API/drive/v1/files?limit=100" |

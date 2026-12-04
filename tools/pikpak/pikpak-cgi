@@ -27,7 +27,9 @@ list)
 	items=$(jq -R -s 'split("\n") | map(select(length>0)) | to_entries | map({i:(.key+1), line:.value})' "$LIST" 2>/dev/null)
 	[ -n "$items" ] || items='[]'
 	st=$(cat "$STATE" 2>/dev/null)
-	jq -nc --argjson items "$items" --arg st "$st" '{ok:true, state:$st, items:$items}'
+	px=$(cut -d' ' -f1 /tmp/proxy.status 2>/dev/null)
+	[ -n "$px" ] || px="unknown"
+	jq -nc --argjson items "$items" --arg st "$st" --arg px "$px" '{ok:true, state:$st, proxy:$px, items:$items}'
 	;;
 add)
 	name=$(urldecode "$(getp n)")

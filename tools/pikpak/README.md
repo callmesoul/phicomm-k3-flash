@@ -11,6 +11,7 @@
 | `pikpak-page` | `/www/cgi-bin/pikpak-page` | 输出队列页面并带 `no-store`（绕开 uhttpd 的静态缓存） |
 | `queue.html` | `/www/pikpak/index.html` | 队列页面：看当前任务、增删条目、置顶，15 秒自动刷新 |
 | `nas-mount.sh` | `/etc/nas-mount.sh` | 挂载 NAS 的参考实现：**64KB 块大小**（避开老内核 CIFS bug）+ **写入探针**探活 |
+| `proxy-health.sh` | `/etc/proxy-health.sh` | 每 5 分钟测一次代理，结果写 `/tmp/proxy.status`（队列页显示徽标、队列脚本据此跳过） |
 
 ## 安装
 
@@ -78,5 +79,7 @@ AriaNg 入口：在 `/www/ariang/index.html` 的 `</body>` 前插入
 7. **NAS 挂载必须用 64KB 块**：`rsize/wsize=1048576` 会让老内核在 `lib/iov_iter.c:979` 报 WARNING 并崩掉挂载，长下载必中断
 8. **探活要写入**：`ls`/`cat` 命中缓存，会话死了也返回成功，必须 `echo x > /mnt/nas/.k3health`
 9. **删除是否生效看配额**：PikPak 文件列表有缓存，`about.quota.usage` 才是准的
+10. **健康检查必须带 `curl -f`**：代理挂了时 xray 会返回 502，不带 `-f` 时 curl 退出码仍是 0，会被误判成"代理正常"
+11. **代理挂了要能识别**：队列每轮先做一次代理预检（带 `-f`），不通就跳过本轮、不动队列；否则会刷一堆 "Insufficient cloud storage" 之类的误导性错误
 
 完整坑表见 [docs/pikpak-to-nas.md](../../docs/pikpak-to-nas.md#已实测的坑)。

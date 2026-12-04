@@ -31,8 +31,8 @@
 </style>
 </head>
 <body>
-<h1>PikPak 队列</h1>
-<div class="sub">v5 · 在 AriaNg 里加磁力即可；10 分钟没源的会被自动转到这里。本页可手动增删/置顶。</div>
+<h1>PikPak 队列 <span id="proxy" style="font-size:12px;padding:2px 8px;border-radius:10px;background:#3a2a2a;color:#ff9d9d;vertical-align:middle">代理 ?</span></h1>
+<div class="sub">v3 · 在 AriaNg 里加磁力即可；10 分钟没源的会被自动转到这里。本页可手动增删/置顶。</div>
 
 <div class="card">
   <div class="row"><strong style="font-size:13px">当前任务</strong><span class="state" id="state">—</span>
@@ -78,6 +78,11 @@ async function load() {
   try {
     const d = await call({ action: 'list' });
     document.getElementById('state').textContent = d.state ? d.state.replace(/\|/g, '  ·  ') : '空闲';
+    const px = document.getElementById('proxy');
+    if (px) {
+      if (d.proxy === 'ok') { px.textContent = '代理 OK'; px.style.background = '#1f3a2a'; px.style.color = '#8ef0b0'; }
+      else { px.textContent = '代理不可用'; px.style.background = '#3a2a2a'; px.style.color = '#ff9d9d'; }
+    }
     const tb = document.getElementById('list');
     if (!d.items || !d.items.length) {
       tb.innerHTML = '<tr><td colspan="3" class="empty">队列为空</td></tr>';

@@ -124,6 +124,7 @@ AriaNg 入口：在 `/www/ariang/index.html` 的 `</body>` 前插一个按钮指
 | 13 | 探活脚本每分钟跑，挂载还是会"看起来正常"但写不了 | `ls`／`cat` 会命中 dentry/页缓存，会话死了照样返回成功 | 探活改成**写入** `echo k3 > /mnt/nas/.k3health`，写失败才判定为死 |
 | 14 | 云端任务明明建好了，`state` 却是空的，下一轮又去建新任务，配额被占满 | 创建接口有时只返回 `task_id`，没有 `.file.id` | 创建后按名字回查根目录拿 id；并在建任务前先**认领同名已存在文件夹** |
 | 15 | 用 `DELETE /drive/v1/files/{id}?permanent=true` 删除，返回 200 但文件还在 | PikPak 的目录列表接口有缓存，配额才是准的；删除是异步 event | 判断是否删掉要看 `about.quota.usage` 而不是文件列表；批量删用 `POST /drive/v1/files:batchDelete` + `{"ids":[...]}` |
+| 16 | 队列一夜之间"不动了"，日志里全是 API 超时或 `Insufficient cloud storage` | 机场域名被 DNS 污染（同一域名 3 个 DNS 给出 3 个不同 IP），所有节点端口超时——**代理断线，不是队列的问题** | 加代理健康检查（`/etc/proxy-health.sh` + `curl -f`）+ 队列每轮预检；根治要把节点 IP 直接写进配置（配 `sni` 域名），彻底绕开被污染的 DNS |
 
 ## 限制与成本
 
