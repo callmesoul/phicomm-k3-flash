@@ -128,6 +128,8 @@ AriaNg 入口：在 `/www/ariang/index.html` 的 `</body>` 前插一个按钮指
 | 17 | 每轮都报 `Insufficient cloud storage`，但配额只用了 12MB | 免费账号是 **6GB**，而种子本身 8.8GB / 7.8GB，根本装不下；错误信息里的 "storage" 指的是这个文件的体积 | 建任务前查 `/drive/v1/tasks` 里同名历史任务的 `file_size`，超过配额直接记 `skipped.txt` 跳过，否则每轮都会新建一个必然失败的任务 |
 | 18 | 任务越积越多，`quotas.cloud_download` 显示 `usage 4/5` | 每次失败重试都会新建一个 offline 任务，免费号只有 **5 个任务槽位** | 同上（先查历史再建）；另外任务删除接口 `DELETE /drive/v1/tasks/{id}` 返回 **501 unimplemented**，删不掉，只能等它自己过期 |
 | 19 | 换机场后原有 anytls 节点全挂，但订阅里是 vmess+ws | 新订阅给的是 `vmess + ws`，`server` 是 CDN 域名、`ws-opts.headers.Host` 是虚拟主机名 | sing-box outbound 写 `transport: {type: ws, path: /, headers: {Host: ...}}`；**tag 保持 `anytls-*` 或统一改前缀时记得同步改 `auto-node.sh` 的 `NODES` 和 `api_switch` 里的前缀** |
+| 20 | 凌晨挂载又死了：`nas-mount` 日志说 "mounted"，但 `/mnt/nas` 路径 404，`mount` 里还挂着 | `umount -l` 后 dentry 被释放，随后挂载挂到了"孤儿"上——挂载记录存在但路径不可达 | 重写 `nas-mount.sh`：`umount -l` 后**轮询 `/proc/mounts` 直到真的干净**，再 `rm -rf` + `mkdir` 重建挂载点，挂完必须写入验证，失败重试 3 轮 |
+| 21 | 某些种子连任务都建不出来，日志只有 `Insufficient cloud storage`，看不到体积 | 文件体积超过 6GB 时 PikPak **直接拒绝建任务**，响应里没有 `file_size` | 建成功后先看 `task.file_size` 判体积；建失败则按名字计数，连续 3 次空间不足就记 `skipped.txt` 并跳过，否则会永久堵住队首 |
 
 ## 限制与成本
 

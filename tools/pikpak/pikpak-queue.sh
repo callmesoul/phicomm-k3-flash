@@ -83,7 +83,9 @@ cloud)
 			base=$(printf '%s' "$name" | sed 's/\.[^.]*$//; s/\[[^]]*\]//g; s/^[a-zA-Z0-9.-]*\.com@//g; s/^[[:space:]]*//; s/[[:space:]]*$//')
 			[ -n "$base" ] || base="$cid"
 			mkdir -p "$DEST/$base"
-			body=$(jq -nc --arg s "token:$RPC_SECRET" --arg u "$link" --arg d "$DEST/$base" --arg o "$name" \
+			fname=$(printf '%s' "$name" | sed 's/\[[^]]*\]//g; s/^[a-zA-Z0-9.-]*\.com@//g')
+			[ -n "$fname" ] || fname="$name"
+			body=$(jq -nc --arg s "token:$RPC_SECRET" --arg u "$link" --arg d "$DEST/$base" --arg o "$fname" \
 				'{jsonrpc:"2.0",id:"q",method:"aria2.addUri",params:[$s,[$u],{dir:$d,out:$o,"user-agent":"Mozilla/5.0 Chrome/126.0",split:"8","max-connection-per-server":"8","min-split-size":"4M"}]}')
 			ng=$(aria "$body" | jq -r '.result // empty')
 			if [ -n "$ng" ]; then
@@ -136,6 +138,16 @@ cloud)
 	resp=$(api -X POST "$API/drive/v1/files" -H "Content-Type: application/json" \
 		--data-binary "$(jq -nc --arg n "$name" --arg u "$mag" '{kind:"drive#file",name:$n,upload_type:"UPLOAD_TYPE_URL",url:{url:$u},parent_id:"",folder_type:""}')")
 	tid=$(echo "$resp" | jq -r '.file.id // empty')
+	tsz=$(echo "$resp" | jq -r '.task.file_size // empty')
+	if [ -n "$tsz" ] && [ "$tsz" != "null" ] && [ "$tsz" -gt 5800000000 ] 2>/dev/null; then
+		echo "$(date '+%F %T') $name $tsz" >> "$CFG/skipped.txt"
+		sed -i '1d' "$LIST"
+		bf=$(echo "$resp" | jq -r '.task.file_id // empty')
+		[ -n "$bf" ] && api -X DELETE "$API/drive/v1/files/$bf?permanent=true" >/dev/null 2>&1
+		log "跳过 $name：$((tsz / 1048576))MB 超出免费配额（6GB），已删云端任务"
+		exit 0
+	fi
+
 	# 有些响应只给 task_id，不给 file.id —— 回查一次根目录拿到真正的文件夹 id
 	if [ -z "$tid" ]; then
 		i=0
@@ -152,6 +164,25 @@ cloud)
 		sed -i '1d' "$LIST"
 		log "云端任务已创建: $name ($tid)"
 	else
-		log "创建云任务失败（保留在队首，稍后重试）: $(echo "$resp" | jq -r '.error_description // .error // "?"')"
+		errmsg=$(echo "$resp" | jq -r '.error_description // .error // "?"')
+		case "$errmsg" in
+		*[Ss]torage*|*space*)
+			# 有些种子大到 PikPak 直接拒绝建任务，连 file_size 都拿不到；
+			# 连续 3 次都是空间不足就认定它超配额，跳过，别把队列堵死。
+			af="$CFG/attempt.$(printf '%s' "$name" | tr -c 'a-zA-Z0-9.-' '_')"
+			n=$(cat "$af" 2>/dev/null); [ -n "$n" ] || n=0
+			n=$((n + 1))
+			echo "$n" > "$af"
+			if [ "$n" -ge 3 ]; then
+				echo "$(date '+%F %T') $name unknown(space-error x$n)" >> "$CFG/skipped.txt"
+				sed -i '1d' "$LIST"
+				rm -f "$af"
+				log "跳过 $name：连续 $n 次空间不足（文件超出 6GB 配额）"
+			else
+				log "创建云任务失败（第 $n/3 次，稍后重试）: $errmsg"
+			fi ;;
+		*)
+			log "创建云任务失败（保留在队首，稍后重试）: $errmsg" ;;
+		esac
 	fi ;;
 esac
