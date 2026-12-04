@@ -13,6 +13,10 @@
 #   1. 用 umount -l（即使路径已不存在也能摘），并等到 /proc/mounts 真正干净
 #   2. 摘干净后 rm -rf + mkdir 重建挂载点，绝不叠加挂载
 #   3. 挂完必须写入验证，失败就重来，最多 3 轮
+#
+# cache=none 很关键：默认的 cache=strict 下，写大文件（GB 级）会触发内核
+# lib/iov_iter.c:979 的 WARNING，把整个 cifs 会话打死。实测 cache=none 下
+# 写 1.5GB 零告警、34MB/s，会话稳定。
 CRED=/etc/nas.cred
 SHARE="//192.168.2.108/家庭共享"
 MP=/mnt/nas
@@ -56,7 +60,7 @@ mount_once() {
 
 	for v in 2.1 3.0 2.0; do
 		if mount -t cifs "$SHARE" "$MP" \
-			-o "username=$username,password=$password,iocharset=utf8,vers=$v,uid=0,gid=0,file_mode=0666,dir_mode=0777,rsize=65536,wsize=65536,actimeo=1"; then
+			-o "username=$username,password=$password,iocharset=utf8,vers=$v,uid=0,gid=0,file_mode=0666,dir_mode=0777,rsize=65536,wsize=65536,actimeo=1,cache=none"; then
 			if alive; then
 				log "mounted $SHARE (smb $v)"
 				mkdir -p "$MP/下载" 2>/dev/null

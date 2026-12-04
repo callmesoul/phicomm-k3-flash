@@ -130,6 +130,7 @@ AriaNg 入口：在 `/www/ariang/index.html` 的 `</body>` 前插一个按钮指
 | 19 | 换机场后原有 anytls 节点全挂，但订阅里是 vmess+ws | 新订阅给的是 `vmess + ws`，`server` 是 CDN 域名、`ws-opts.headers.Host` 是虚拟主机名 | sing-box outbound 写 `transport: {type: ws, path: /, headers: {Host: ...}}`；**tag 保持 `anytls-*` 或统一改前缀时记得同步改 `auto-node.sh` 的 `NODES` 和 `api_switch` 里的前缀** |
 | 20 | 凌晨挂载又死了：`nas-mount` 日志说 "mounted"，但 `/mnt/nas` 路径 404，`mount` 里还挂着 | `umount -l` 后 dentry 被释放，随后挂载挂到了"孤儿"上——挂载记录存在但路径不可达 | 重写 `nas-mount.sh`：`umount -l` 后**轮询 `/proc/mounts` 直到真的干净**，再 `rm -rf` + `mkdir` 重建挂载点，挂完必须写入验证，失败重试 3 轮 |
 | 21 | 某些种子连任务都建不出来，日志只有 `Insufficient cloud storage`，看不到体积 | 文件体积超过 6GB 时 PikPak **直接拒绝建任务**，响应里没有 `file_size` | 建成功后先看 `task.file_size` 判体积；建失败则按名字计数，连续 3 次空间不足就记 `skipped.txt` 并跳过，否则会永久堵住队首 |
+| 22 | 写 2.5GB 大文件时挂载崩掉，`dmesg` 里 `lib/iov_iter.c:979` WARNING 从 4 条涨到 8 条 | 默认 `cache=strict` 下大文件写入会踩到 4.14 内核的 CIFS 写路径 bug，会话直接被打死 | 挂载加 **`cache=none`**（直写路径）：实测 512MB / 1.5GB 写入零告警、约 34MB/s，会话稳定 |
 
 ## 限制与成本
 
