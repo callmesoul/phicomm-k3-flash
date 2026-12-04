@@ -33,7 +33,7 @@ dl)
 		fpath=$(aria '{"jsonrpc":"2.0","id":"p","method":"aria2.tellStatus","params":["token:'"$RPC_SECRET"'","'"$gid"'",["files"]]}' | jq -r '.result.files[0].path // empty')
 		if [ -n "$fpath" ] && [ "$(dirname "$fpath")" = "$DEST" ]; then
 			b=$(basename "$fpath")
-			base=$(printf '%s' "$b" | sed 's/\.[^.]*$//; s/\[[^]]*\]//g')
+			base=$(printf '%s' "$b" | sed 's/\.[^.]*$//; s/\[[^]]*\]//g; s/^[a-zA-Z0-9.-]*\.com@//g')
 			mkdir -p "$DEST/$base" && mv -f "$fpath" "$DEST/$base/$b" && log "已归位: $base/$b"
 		fi
 		api -X DELETE "$API/drive/v1/files/$cid?permanent=true" >/dev/null 2>&1
@@ -80,7 +80,7 @@ cloud)
 		name=$(echo "$meta" | jq -r '.name // "pikpak-file"')
 		if [ -n "$link" ]; then
 			# 按番号建子目录：AV/<番号>/<番号>.mp4（和现有库结构一致）
-			base=$(printf '%s' "$name" | sed 's/\.[^.]*$//; s/\[[^]]*\]//g; s/^[[:space:]]*//; s/[[:space:]]*$//')
+			base=$(printf '%s' "$name" | sed 's/\.[^.]*$//; s/\[[^]]*\]//g; s/^[a-zA-Z0-9.-]*\.com@//g; s/^[[:space:]]*//; s/[[:space:]]*$//')
 			[ -n "$base" ] || base="$cid"
 			mkdir -p "$DEST/$base"
 			body=$(jq -nc --arg s "token:$RPC_SECRET" --arg u "$link" --arg d "$DEST/$base" --arg o "$name" \
@@ -111,6 +111,17 @@ cloud)
 		log "代理不可用，本轮跳过（检查机场订阅/节点）"
 		exit 0
 	fi
+	# 历史任务若因空间不足失败过，说明这个文件超出免费账号配额，直接跳过，
+	# 否则每轮都会新建一个必然失败的任务，把 5 个槽位耗光。
+	sz=$(api "$API/drive/v1/tasks?limit=50" |
+		jq -r --arg n "$name" '[.tasks[]? | select(.name==$n and .phase=="PHASE_TYPE_ERROR" and ((.message // "") | ascii_downcase | contains("space")))] | first | .file_size // empty')
+	if [ -n "$sz" ] && [ "$sz" != "null" ]; then
+		echo "$(date '+%F %T') $name $sz" >> "$CFG/skipped.txt"
+		sed -i '1d' "$LIST"
+		log "跳过 $name：文件 $((sz / 1048576))MB 超出免费配额（6GB）"
+		exit 0
+	fi
+
 	# 云端若已存在同名任务（上次状态丢失、或已建过），直接认领，
 	# 不要重复建任务——重复建会白占配额并卡住整条队列。
 	existing=$(api "$API/drive/v1/files?limit=100" |

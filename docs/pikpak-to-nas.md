@@ -125,6 +125,9 @@ AriaNg 入口：在 `/www/ariang/index.html` 的 `</body>` 前插一个按钮指
 | 14 | 云端任务明明建好了，`state` 却是空的，下一轮又去建新任务，配额被占满 | 创建接口有时只返回 `task_id`，没有 `.file.id` | 创建后按名字回查根目录拿 id；并在建任务前先**认领同名已存在文件夹** |
 | 15 | 用 `DELETE /drive/v1/files/{id}?permanent=true` 删除，返回 200 但文件还在 | PikPak 的目录列表接口有缓存，配额才是准的；删除是异步 event | 判断是否删掉要看 `about.quota.usage` 而不是文件列表；批量删用 `POST /drive/v1/files:batchDelete` + `{"ids":[...]}` |
 | 16 | 队列一夜之间"不动了"，日志里全是 API 超时或 `Insufficient cloud storage` | 机场域名被 DNS 污染（同一域名 3 个 DNS 给出 3 个不同 IP），所有节点端口超时——**代理断线，不是队列的问题** | 加代理健康检查（`/etc/proxy-health.sh` + `curl -f`）+ 队列每轮预检；根治要把节点 IP 直接写进配置（配 `sni` 域名），彻底绕开被污染的 DNS |
+| 17 | 每轮都报 `Insufficient cloud storage`，但配额只用了 12MB | 免费账号是 **6GB**，而种子本身 8.8GB / 7.8GB，根本装不下；错误信息里的 "storage" 指的是这个文件的体积 | 建任务前查 `/drive/v1/tasks` 里同名历史任务的 `file_size`，超过配额直接记 `skipped.txt` 跳过，否则每轮都会新建一个必然失败的任务 |
+| 18 | 任务越积越多，`quotas.cloud_download` 显示 `usage 4/5` | 每次失败重试都会新建一个 offline 任务，免费号只有 **5 个任务槽位** | 同上（先查历史再建）；另外任务删除接口 `DELETE /drive/v1/tasks/{id}` 返回 **501 unimplemented**，删不掉，只能等它自己过期 |
+| 19 | 换机场后原有 anytls 节点全挂，但订阅里是 vmess+ws | 新订阅给的是 `vmess + ws`，`server` 是 CDN 域名、`ws-opts.headers.Host` 是虚拟主机名 | sing-box outbound 写 `transport: {type: ws, path: /, headers: {Host: ...}}`；**tag 保持 `anytls-*` 或统一改前缀时记得同步改 `auto-node.sh` 的 `NODES` 和 `api_switch` 里的前缀** |
 
 ## 限制与成本
 
